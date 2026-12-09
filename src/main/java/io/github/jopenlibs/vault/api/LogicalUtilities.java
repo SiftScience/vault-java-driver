@@ -206,9 +206,28 @@ public class LogicalUtilities {
      */
     public static JsonObject jsonObjectToWriteFromEngineVersion(
             final Logical.logicalOperations operation, final JsonObject jsonObject) {
+        return jsonObjectToWriteFromEngineVersion(operation, jsonObject, null);
+    }
+
+    /**
+     * In version two, when writing a secret, the JSONObject must be nested with "data" as the key
+     * and an "options" key may be optionally provided.
+     *
+     * @param operation The operation being performed, e.g. writeV1, or writeV2.
+     * @param jsonObject The jsonObject that is going to be written.
+     * @param optionsJsonObject The options jsonObject that is going to be written, or null or
+     * empty if there are none. Ignored for version one.
+     * @return This jsonObject mutated for the operation.
+     */
+    public static JsonObject jsonObjectToWriteFromEngineVersion(
+            final Logical.logicalOperations operation, final JsonObject jsonObject,
+            final JsonObject optionsJsonObject) {
         if (operation.equals(Logical.logicalOperations.writeV2)) {
             final JsonObject wrappedJson = new JsonObject();
             wrappedJson.add("data", jsonObject);
+            if (optionsJsonObject != null && !optionsJsonObject.isEmpty()) {
+                wrappedJson.add("options", optionsJsonObject);
+            }
             return wrappedJson;
         } else {
             return jsonObject;
