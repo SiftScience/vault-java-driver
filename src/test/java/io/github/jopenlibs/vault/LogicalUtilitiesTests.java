@@ -128,4 +128,27 @@ public class LogicalUtilitiesTests {
         Assert.assertNull(jsonObjectFromEngineVersionV1.get("data"));
     }
 
+    @Test
+    public void jsonObjectToWriteFromEngineVersionWithOptionsTests() {
+        JsonObject data = new JsonObject().add("test", "test");
+        JsonObject options = new JsonObject().add("cas", 0);
+
+        JsonObject v2 = LogicalUtilities.jsonObjectToWriteFromEngineVersion(
+                Logical.logicalOperations.writeV2, data, options);
+        Assert.assertEquals("{\"data\":{\"test\":\"test\"},\"options\":{\"cas\":0}}",
+                v2.toString());
+
+        JsonObject v2NoOptions = LogicalUtilities.jsonObjectToWriteFromEngineVersion(
+                Logical.logicalOperations.writeV2, data, new JsonObject());
+        Assert.assertEquals("{\"data\":{\"test\":\"test\"}}", v2NoOptions.toString());
+
+        JsonObject v2NullOptions = LogicalUtilities.jsonObjectToWriteFromEngineVersion(
+                Logical.logicalOperations.writeV2, data, null);
+        Assert.assertEquals("{\"data\":{\"test\":\"test\"}}", v2NullOptions.toString());
+
+        JsonObject v1 = LogicalUtilities.jsonObjectToWriteFromEngineVersion(
+                Logical.logicalOperations.writeV1, data, options);
+        Assert.assertEquals("{\"test\":\"test\"}", v1.toString());
+    }
+
 }
