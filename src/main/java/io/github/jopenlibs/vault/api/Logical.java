@@ -245,41 +245,67 @@ public class Logical extends OperationsBase {
         }
     }
 
+    /**
+     * <p>Basic operation to store secrets in a KV Engine version 2 mount, with additional
+     * write options such as check-and-set. Example, creating a secret only if none exists at the
+     * path:</p>
+     *
+     * <blockquote>
+     * <pre>{@code
+     * final LogicalResponse response = vault.logical().write("secret/hello", nameValuePairs,
+     *         null, new WriteOptions().checkAndSet(0L).build());
+     * }</pre>
+     * </blockquote>
+     *
+     * <p>When Vault rejects the write (for example a check-and-set mismatch, HTTP 400), the
+     * response is returned and the caller must inspect its REST status and body. The options
+     * are sent only for KV Engine version 2 mounts and are ignored for version 1.</p>
+     *
+     * <p>A check-and-set write is not idempotent, and retries re-send it. If Vault stores the
+     * secret but the response is lost or the server answers with a 5xx, the retry receives the
+     * check-and-set mismatch even though this call created the secret. A caller that needs to
+     * tell the two cases apart must read the secret back after a mismatch.</p>
+     *
+     * @param path The Vault key value to which to write (e.g. <code>secret/hello</code>)
+     * @param nameValuePairs Secret name and value pairs to store under this Vault key (can be
+     * <code>null</code> for writing to keys that do not need or expect any fields to be specified)
+     * @param wrapTTL Time (in seconds) which secret is wrapped, or <code>null</code>
+     * @param writeOptions Additional options for the write operation, or <code>null</code> for
+     * none
+     * @return The response information received from Vault
+     * @throws VaultException If any errors occurs with the REST request, and the maximum number of
+     * retries is exceeded.
+     */
+    public LogicalResponse write(final String path, final Map<String, Object> nameValuePairs,
+            final Integer wrapTTL, final WriteOptions writeOptions)
+            throws VaultException {
+        if (engineVersionForSecretPath(path).equals(2)) {
+            return write(path, nameValuePairs, logicalOperations.writeV2, wrapTTL, writeOptions);
+        } else {
+            return write(path, nameValuePairs, logicalOperations.writeV1, wrapTTL, writeOptions);
+        }
+    }
+
     private LogicalResponse write(final String path, final Map<String, Object> nameValuePairs,
             final logicalOperations operation, final Integer wrapTTL) throws VaultException {
+        return write(path, nameValuePairs, operation, wrapTTL, null);
+    }
+
+    private LogicalResponse write(final String path, final Map<String, Object> nameValuePairs,
+            final logicalOperations operation, final Integer wrapTTL,
+            final WriteOptions writeOptions) throws VaultException {
 
         return retry(attempt -> {
-            JsonObject requestJson = Json.object();
-            if (nameValuePairs != null) {
-                for (final Map.Entry<String, Object> pair : nameValuePairs.entrySet()) {
-                    final Object value = pair.getValue();
-                    if (value == null) {
-                        requestJson = requestJson.add(pair.getKey(), (String) null);
-                    } else if (value instanceof Boolean) {
-                        requestJson = requestJson.add(pair.getKey(), (Boolean) pair.getValue());
-                    } else if (value instanceof Integer) {
-                        requestJson = requestJson.add(pair.getKey(), (Integer) pair.getValue());
-                    } else if (value instanceof Long) {
-                        requestJson = requestJson.add(pair.getKey(), (Long) pair.getValue());
-                    } else if (value instanceof Float) {
-                        requestJson = requestJson.add(pair.getKey(), (Float) pair.getValue());
-                    } else if (value instanceof Double) {
-                        requestJson = requestJson.add(pair.getKey(), (Double) pair.getValue());
-                    } else if (value instanceof JsonValue) {
-                        requestJson = requestJson.add(pair.getKey(),
-                                (JsonValue) pair.getValue());
-                    } else {
-                        requestJson = requestJson.add(pair.getKey(),
-                                pair.getValue().toString());
-                    }
-                }
-            }
+            final JsonObject requestJson = buildJsonFromMap(nameValuePairs);
+            final JsonObject optionsJson =
+                    writeOptions == null || operation != logicalOperations.writeV2
+                            ? Json.object() : buildJsonFromMap(writeOptions.getOptionsMap());
             // Make an HTTP request to Vault
             final RestResponse restResponse = new Rest()//NOPMD
                     .url(config.getAddress() + "/v1/" + adjustPathForReadOrWrite(path,
                             config.getPrefixPathDepth(), operation))
-                    .body(jsonObjectToWriteFromEngineVersion(operation, requestJson).toString()
-                            .getBytes(StandardCharsets.UTF_8))
+                    .body(jsonObjectToWriteFromEngineVersion(operation, requestJson, optionsJson)
+                            .toString().getBytes(StandardCharsets.UTF_8))
                     .header("X-Vault-Token", config.getToken())
                     .header("X-Vault-Namespace", this.nameSpace)
                     .header("X-Vault-Request", "true")
@@ -607,5 +633,32 @@ public class Logical extends OperationsBase {
      */
     public Integer getEngineVersionForSecretPath(final String path) {
         return this.engineVersionForSecretPath(path);
+    }
+
+    private JsonObject buildJsonFromMap(final Map<String, Object> nameValuePairs) {
+        JsonObject jsonObject = Json.object();
+        if (nameValuePairs != null) {
+            for (final Map.Entry<String, Object> pair : nameValuePairs.entrySet()) {
+                final Object value = pair.getValue();
+                if (value == null) {
+                    jsonObject = jsonObject.add(pair.getKey(), (String) null);
+                } else if (value instanceof Boolean) {
+                    jsonObject = jsonObject.add(pair.getKey(), (Boolean) pair.getValue());
+                } else if (value instanceof Integer) {
+                    jsonObject = jsonObject.add(pair.getKey(), (Integer) pair.getValue());
+                } else if (value instanceof Long) {
+                    jsonObject = jsonObject.add(pair.getKey(), (Long) pair.getValue());
+                } else if (value instanceof Float) {
+                    jsonObject = jsonObject.add(pair.getKey(), (Float) pair.getValue());
+                } else if (value instanceof Double) {
+                    jsonObject = jsonObject.add(pair.getKey(), (Double) pair.getValue());
+                } else if (value instanceof JsonValue) {
+                    jsonObject = jsonObject.add(pair.getKey(), (JsonValue) pair.getValue());
+                } else {
+                    jsonObject = jsonObject.add(pair.getKey(), pair.getValue().toString());
+                }
+            }
+        }
+        return jsonObject;
     }
 }
